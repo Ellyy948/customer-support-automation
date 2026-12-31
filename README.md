@@ -1,21 +1,21 @@
-# AI Customer Support
+# Customer Support Automation
 
-An AI-powered email support platform that monitors a Gmail inbox, generates replies from a knowledge base, and escalates messages that require human review.
+An AI-powered customer support platform that automates email handling, answers common enquiries, and escalates complex requests to human support when needed.
 
 ## Overview
 
-AI Customer Support uses Pydantic AI agents to classify customer emails and produce grounded replies. It stores tickets and processing events in PostgreSQL, sends responses through Gmail, and provides a React dashboard for reviewing activity and managing support knowledge.
+AI Customer Support uses Gmail, Supabase, and Anthropic models through Pydantic AI to automate email support for Harbor & Pine, a fictional home and outdoor seller on Amazon. It checks the inbox, classifies each email, searches a support knowledge base, and either replies in the email thread or hands the request to a person. You can review tickets and events, and update the knowledge base through a dashboard running on your own server.
 
 ## Key Features
 
-- **Gmail Processing:** Polls an inbox for new messages and replies within existing email threads.
-- **AI Classification:** Categorizes messages into paddle board, shelving, returns and warranty, shipping, or other support topics.
-- **Knowledge-Based Replies:** Generates answers from curated Markdown knowledge sections stored in PostgreSQL.
-- **Human Escalation:** Routes refunds, safety issues, attachments, unknown topics, and sensitive requests for human review.
-- **Gmail Labels:** Adds `ai-processed` and `needs-human` labels to processed messages.
+- **Gmail Poller:** Checks for new messages on a configurable interval and labels messages it has handled.
+- **Python Guards:** Skips sent mail, messages from the support account, auto-submitted mail, and bulk or list mail.
+- **Two-Stage AI Pipeline:** Uses an Anthropic Haiku model for classification and a larger Anthropic model to draft replies with knowledge-base tools.
+- **Code-Owned Decisions:** Python applies escalation and issue-resolution rules; the model proposes, code decides.
+- **Knowledge Base:** Stores support guidance for paddle boards, shelving, returns and warranty, and shipping in Supabase.
+- **Human Handoff:** Sends an acknowledgement and adds the `needs-human` label when a person should take over.
 - **Support Dashboard:** Reviews events and tickets, inspects message history, and edits knowledge-base entries.
-- **Duplicate Protection:** Uses Gmail message IDs and database event claims to prevent repeated processing.
-- **Golden-Email Evaluations:** Tests classification and reply-versus-escalation behavior.
+- **Golden-Email Evaluations:** Checks expected support categories and reply-or-escalate decisions.
 
 ## Tech Stack
 
@@ -26,25 +26,24 @@ AI Customer Support uses Pydantic AI agents to classify customer emails and prod
 - Routing: React Router DOM
 - Styling: Tailwind CSS 4
 - Components: Radix UI
-- Authentication: HTTP Basic authentication
+- Access: Served through FastAPI; intended to be accessed through an SSH tunnel
 
 ### Backend
 
-- Compute: FastAPI
+- API: FastAPI
 - Runtime: Python 3.13
 - AI Framework: Pydantic AI
 - Email: Gmail API
-- Database: PostgreSQL or Supabase
+- Database: Supabase (PostgreSQL)
 - Database Driver: psycopg
 - Package Management: uv
 
 ### AI/ML Models
 
-- Classifier: Configurable Pydantic AI Anthropic model
-- Support Agent: Configurable Pydantic AI Anthropic model
-- Default Classifier: `anthropic:claude-haiku-5-5`
-- Default Support Agent: `anthropic:claude-sonnet-5-5`
-- Deterministic Rules: Python-based issue and escalation decisions
+- Classification: Anthropic Haiku through Pydantic AI
+- Reply generation: Larger Anthropic model through Pydantic AI, with tools to read the knowledge base
+- Defaults: `anthropic:claude-haiku-5-5` classifier and `anthropic:claude-sonnet-5` support agent
+- Decision policy: Python guards, issue-resolution rules, and escalation checks
 
 ### DevOps
 
@@ -53,6 +52,8 @@ AI Customer Support uses Pydantic AI agents to classify customer emails and prod
 - Dashboard Build: Node.js 22
 - Evaluation: Pydantic Evals
 - Configuration: Environment variables
+- Deployment target: Self-hosted AWS EC2 instance
+- Network access: Firewall allows SSH only from the operator's IP; dashboard access uses an SSH tunnel
 
 ## Project Structure
 
@@ -86,15 +87,58 @@ AI-Customer-Support/
 
 ## Architecture Overview
 
-![AI Customer Support architecture overview](assets/architecture-overview.png)
+![AI Customer Support architecture overview](./dashboard/src/assets/architecture-overview.png)
 
 ## Architecture Flow
 
-1. The poller checks Gmail for messages outside the `ai-processed` label.
-2. The processing pipeline validates the sender and message and creates a database event.
-3. The classifier identifies the support section and whether the message requires a human.
-4. The support agent retrieves relevant knowledge-base entries and writes a reply.
-5. Deterministic rules can escalate the request based on attachments, issue details, missing information, or promised actions.
-6. Safe replies are sent through Gmail and saved as outgoing messages.
-7. Escalated threads receive the `needs-human` label and are recorded in the dashboard.
-8. The dashboard serves events, tickets, message history, and editable knowledge-base entries from FastAPI.
+1. The poller checks Gmail on its configured interval, typically every 30 to 600 seconds.
+2. Plain Python guards skip messages the bot must not answer, and a processing event is created in Supabase.
+3. The Haiku classifier selects a support category and identifies requests that need a person.
+4. The support agent uses tools to read relevant knowledge-base entries and drafts a structured reply.
+5. Python applies the final decision using the classification, agent output, attachment status, and issue-resolution rules. The model proposes; code decides.
+6. For safe requests, the response is sent in the original Gmail thread. For handoffs, the customer receives an acknowledgement and the message gets the `needs-human` label.
+7. Processing events, tickets, and ticket messages are stored in Supabase; the dashboard uses FastAPI to review and manage them.
+8. Docker Compose runs the API and poller on the EC2 host. The API binds to localhost, so the dashboard is accessed through an SSH tunnel rather than a public web port.
+
+## Supported Support Topics
+
+Harbor & Pine's support knowledge covers the following products and topics:
+
+- **Inflatable paddle boards:** 10'6", 11', and 12'6" sizes selected by rider weight; support includes inflation, leaks, fins, pumps, paddles, and leashes.
+- **Flat-pack shelving:** 3-shelf and 5-shelf bookcases, 2x2 and 3x3 cube units, in natural oak, white, black, and walnut; support includes assembly, panels, hardware, and finishes.
+- **Returns and warranty:** Returns, refunds, and warranty questions.
+- **Shipping:** Delivery and replacement-part shipping information.
+- **Other:** Topics not covered by the listed support sections.
+
+Requests involving refunds, order-specific delivery status, safety concerns, attachments, or other escalation rules are routed to a human.
+
+## Environment Variables
+
+Copy `.env.example` to `.env` and configure the following:
+
+| Variable | Description |
+| --- | --- |
+| `GOOGLE_CLIENT_ID` | Google OAuth client ID |
+| `GOOGLE_CLIENT_SECRET` | Google OAuth client secret |
+| `GOOGLE_REFRESH_TOKEN` | Gmail OAuth refresh token |
+| `DATABASE_URL` | PostgreSQL connection URL |
+| `ANTHROPIC_API_KEY` | Anthropic API key |
+| `CLASSIFIER_MODEL` | Pydantic AI model used for message classification |
+| `AGENT_MODEL` | Pydantic AI model used to draft customer replies |
+| `POLL_INTERVAL_SECONDS` | Delay between inbox polling cycles |
+| `DASHBOARD_USERNAME` | HTTP Basic username for dashboard API access |
+| `DASHBOARD_PASSWORD` | HTTP Basic password; must be non-empty for authenticated API access |
+| `PYDANTIC_AI_NO_BANNER` | Set to `1` to disable the Pydantic AI startup banner |
+
+## Performance Optimizations
+
+- Add an order lookup tool, so the agent can check delivery dates instead of escalating them.
+- Grow the golden set with every email the system gets wrong.
+- Gmail messages are fetched in batches of up to 10 per polling cycle; the polling interval is configurable.
+- The `messages.ticket_id` database index supports ticket message lookups.
+- Unique database constraints and event claims prevent duplicate message processing.
+- Processing failures are retried up to three attempts, and a failure on one message does not stop the poller from processing other messages in the batch.
+
+## Acknowledgements
+
+This project was developed as a hands-on learning project inspired by a tutorial from Creator / DataLumina. I adapted the deployment approach to use AWS EC2 and Docker in a self-hosted environment.
