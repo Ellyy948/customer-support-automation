@@ -141,4 +141,4 @@ Copy `.env.example` to `.env` and configure the following:
 
 ## Acknowledgements
 
-This project was developed as a hands-on learning project inspired by a tutorial from Creator / DataLumina. I adapted the deployment approach to use AWS EC2 and Docker in a self-hosted environment.
+This project was developed as a hands-on learning project inspired by a tutorial from Creator / DataLumina. AWS EC2 and Docker were adapted for deployment approach in this self-hosted environment.
